@@ -83,18 +83,30 @@ const AD_CHECK_MS = 300;
       return;
     }
     if (player && !observer) {
-      observer = new MutationObserver(scheduleCheck);
-      observer.observe(player, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+      // Ad state is signalled by classes on #movie_player itself; watching class
+      // changes on every descendant fired on each controls autohide/hover.
+      observer = new MutationObserver(scheduleObservedCheck);
+      observer.observe(player, { attributes: true, attributeFilter: ['class'] });
+      const adModule = player.querySelector('.video-ads, .ytp-ad-module');
+      if (adModule) observer.observe(adModule, { childList: true, subtree: true });
     }
     if (isAdShowing()) beginAd();
     else endAd();
   }
 
 function scheduleCheck() {
+  window.clearTimeout(observedTimer);
+  observedTimer = 0;
   check();
   window.clearTimeout(timer);
   timer = adActive ? window.setTimeout(scheduleCheck, AD_CHECK_MS) : 0;
   }
+
+let observedTimer = 0;
+function scheduleObservedCheck() {
+  if (observedTimer) return;
+  observedTimer = window.setTimeout(scheduleCheck, 30);
+}
 
   chrome.storage.sync.get({ adSkip: DEFAULT_ENABLED }, settings => {
     if (!chrome.runtime.lastError) enabled = settings.adSkip !== false;

@@ -9,10 +9,19 @@
 
   chrome.runtime.sendMessage({ type: 'get-settings' }, value => {
     if (!chrome.runtime.lastError && value) settings = { ...defaults, ...value };
-    document.documentElement.dataset.ytToolkitSpeedDisplay = String(settings.speedDisplay);
-    window.postMessage({ source: 'YTools++', type: 'speed-display-setting', enabled: settings.speedDisplay }, location.origin);
+    publishPageSettings();
     run();
   });
+
+  // Player API methods (quality, stats) only exist in the page's MAIN world, so
+  // page-world scripts receive these settings through a dataset value + message.
+  function publishPageSettings() {
+    const root = document.documentElement;
+    root.dataset.ytToolkitSpeedDisplay = String(settings.speedDisplay);
+    root.dataset.ytToolkitQuality = String(settings.quality || 'auto');
+    window.postMessage({ source: 'YTools++', type: 'speed-display-setting', enabled: settings.speedDisplay }, location.origin);
+    window.postMessage({ source: 'YTools++', type: 'quality-setting', quality: settings.quality || 'auto' }, location.origin);
+  }
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'sync') return;
@@ -23,8 +32,7 @@
       changed = true;
     }
     if (!changed) return;
-    document.documentElement.dataset.ytToolkitSpeedDisplay = String(settings.speedDisplay);
-    window.postMessage({ source: 'YTools++', type: 'speed-display-setting', enabled: settings.speedDisplay }, location.origin);
+    publishPageSettings();
     window.dispatchEvent(new CustomEvent('yt-toolkit-settings-changed', { detail: { ...settings } }));
   });
 
@@ -35,7 +43,6 @@
       redirectShorts();
       if (isTopFrame) suppressPausePrompts();
       if (isTopFrame) enableTheater();
-      if (isTopFrame) chooseQuality();
       restoreNames();
     }
     document.addEventListener('yt-navigate-finish', run, { once: true });
@@ -48,27 +55,35 @@
   const pendingNodes = new Set();
   let scanTimer = 0;
 
+  // Only called for nodes whose own text already matches the notice. Ancestor
+  // checks use textContent first (no layout) and stop once the text is too large,
+  // so ordinary page mutations never trigger innerText/layout work.
+  const MAX_ANCESTOR_TEXT = 2000;
   const inspect = node => {
     const start = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
     if (!start) return;
     for (let element = start, depth = 0; element && depth < 12; element = element.parentElement || element.getRootNode?.().host, depth++) {
-      const text = (element.innerText || element.textContent || '').trim();
-      if (text.length > 240 || !noticeText.test(text)) continue;
+      const rawText = element.textContent || '';
+      if (rawText.length > MAX_ANCESTOR_TEXT) break;
+      if (!noticeText.test(rawText)) continue;
       const style = window.getComputedStyle(element);
-      const rect = element.getBoundingClientRect();
       const role = element.getAttribute('role') || '';
       const overlayRole = /^(?:alert|dialog|status)$/i.test(role);
       const positionedOverlay = style.position === 'fixed' || style.position === 'absolute';
       const elevatedOverlay = style.zIndex !== 'auto' && Number(style.zIndex) > 0;
+      if (!overlayRole && !positionedOverlay && !elevatedOverlay) continue;
+      const text = (element.innerText || rawText).trim();
+      if (text.length > 240 || !noticeText.test(text)) continue;
+      const rect = element.getBoundingClientRect();
       const visible = style.display !== 'none' && style.visibility !== 'hidden'
         && Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0;
       const compact = rect.width <= Math.max(window.innerWidth * 0.98, 320)
         && rect.height <= Math.max(window.innerHeight * 0.8, 240);
-      if (!visible || !compact || (!overlayRole && !positionedOverlay && !elevatedOverlay)) continue;
+      if (!visible || !compact) continue;
       element.hidden = true;
       element.style.setProperty('display', 'none', 'important');
       break;
-    };
+    }
   };
 
     const observeRoot = root => {
@@ -76,7 +91,10 @@
       observedRoots.add(root);
     const observer = new MutationObserver(mutations => {
       for (const mutation of mutations) {
-        if (mutation.type === 'characterData') inspect(mutation.target);
+        if (mutation.type === 'characterData') {
+          if (noticeText.test(mutation.target.nodeValue || '')) inspect(mutation.target);
+          continue;
+        }
         for (const node of mutation.addedNodes) pendingNodes.add(node);
       }
       if (pendingNodes.size && !scanTimer) {
@@ -94,14 +112,16 @@
   };
 
   const scanNode = node => {
-    if (!node) return;
-    inspect(node);
+    if (!node?.isConnected) return;
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (noticeText.test(node.nodeValue || '')) inspect(node);
+      return;
+    }
     if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
     if (node.shadowRoot) observeRoot(node.shadowRoot);
     for (const element of node.querySelectorAll?.('*') || []) {
-        inspect(element);
-        if (element.shadowRoot) observeRoot(element.shadowRoot);
-      }
+      if (element.shadowRoot) observeRoot(element.shadowRoot);
+    }
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     let textNode;
     while ((textNode = walker.nextNode())) {
@@ -294,47 +314,6 @@ function enableTheater() {
     apply();
   }
 
-function chooseQuality() {
-  let retryTimer = 0;
-  let retries = 0;
-  const apply = () => {
-    if (!settings.quality || location.pathname !== '/watch') {
-      window.clearTimeout(retryTimer);
-      retryTimer = 0;
-      retries = 0;
-      return;
-    }
-    const player = document.querySelector('#movie_player');
-    if (settings.quality === 'auto') {
-      window.clearTimeout(retryTimer);
-      retryTimer = 0;
-      retries = 0;
-      player?.setPlaybackQuality?.('auto');
-      return;
-    }
-    if (!player?.getAvailableQualityLevels || !player.setPlaybackQualityRange) {
-      if (retries++ < 10 && !retryTimer) {
-        retryTimer = window.setTimeout(() => {
-          retryTimer = 0;
-          apply();
-        }, 500);
-      }
-      return;
-    }
-    retries = 0;
-    const available = player.getAvailableQualityLevels();
-      const target = settings.quality;
-      const index = available.indexOf(target);
-      const chosen = index >= 0 ? target : available.find(q => q.endsWith('p') && Number.parseInt(q, 10) < Number.parseInt(target, 10));
-    if (chosen) player.setPlaybackQualityRange(chosen, chosen);
-  };
-  document.addEventListener('yt-navigate-finish', apply);
-  document.addEventListener('yt-page-data-updated', apply);
-  document.addEventListener('loadedmetadata', apply, true);
-  window.addEventListener('yt-toolkit-settings-changed', apply);
-  apply();
-}
-
 function restoreNames() {
   const channelNames = new Map();
   const originalText = new Map();
@@ -347,7 +326,16 @@ function restoreNames() {
   let nameObserver = null;
   const nameQueue = [];
   const queuedNames = new Set();
+  const failedNames = new Map();
   const MAX_NAME_REQUESTS = 2;
+  const FAILED_NAME_RETRY_MS = 10 * 60 * 1000;
+  const MAX_ORIGINAL_TEXT = 500;
+  let observing = false;
+
+  const pruneOriginalText = () => {
+    if (originalText.size <= MAX_ORIGINAL_TEXT) return;
+    for (const node of originalText.keys()) if (!node.isConnected) originalText.delete(node);
+  };
 
   const replaceVisibleHandle = (anchor, handle, name) => {
     if (!settings.names || !name || !anchor.isConnected) return;
@@ -366,6 +354,7 @@ function restoreNames() {
         node.nodeValue = text.slice(0, index) + name + text.slice(index + visibleHandle.length);
       }
     }
+    pruneOriginalText();
   };
 
   const pumpNameQueue = () => {
@@ -380,13 +369,16 @@ function restoreNames() {
         .then(html => {
           const doc = new DOMParser().parseFromString(html, 'text/html');
           const name = doc.querySelector('meta[property="og:title"]')?.content?.trim();
-          if (!name || name.startsWith('@')) return;
+          if (!name || name.startsWith('@')) {
+            failedNames.set(handle, Date.now());
+            return;
+          }
           channelNames.set(handle, name);
           for (const anchor of anchorsByHandle.get(handle) || []) replaceVisibleHandle(anchor, handle, name);
-          anchorsByHandle.delete(handle);
         })
-        .catch(() => {})
+        .catch(() => { failedNames.set(handle, Date.now()); })
         .finally(() => {
+          anchorsByHandle.delete(handle);
           activeNameRequests--;
           nameRequests.delete(handle);
           pumpNameQueue();
@@ -400,6 +392,9 @@ function restoreNames() {
       replaceVisibleHandle(anchor, handle, cachedName);
       return;
     }
+    const failedAt = failedNames.get(handle);
+    if (failedAt && Date.now() - failedAt < FAILED_NAME_RETRY_MS) return;
+    failedNames.delete(handle);
     if (!anchorsByHandle.has(handle)) anchorsByHandle.set(handle, new Set());
     anchorsByHandle.get(handle).add(anchor);
     if (!nameRequests.has(handle) && !queuedNames.has(handle)) {
@@ -422,6 +417,7 @@ function restoreNames() {
   }
 
   const findAnchors = roots => {
+    if (!settings.names) return;
     for (const root of roots) {
       const anchors = [];
       if (root?.matches?.('a[href^="/@"]')) anchors.push(root);
@@ -471,13 +467,20 @@ function restoreNames() {
     }
     scheduleScan(nodes);
   });
-  observer.observe(document, { childList: true, subtree: true, characterData: true });
+  const startObserving = () => {
+    if (observing) return;
+    observing = true;
+    observer.observe(document, { childList: true, subtree: true, characterData: true });
+  };
   window.addEventListener('yt-toolkit-settings-changed', event => {
     if (event.detail.names) {
+      if (observing) return;
       handledNames = new WeakSet();
       findAnchors([document]);
-      observer.observe(document, { childList: true, subtree: true, characterData: true });
+      startObserving();
     } else {
+      if (!observing) return;
+      observing = false;
       observer.disconnect();
       nameObserver?.disconnect();
       window.clearTimeout(scanTimer);
@@ -489,6 +492,9 @@ function restoreNames() {
       originalText.clear();
     }
   });
-  findAnchors([document]);
+  if (settings.names) {
+    findAnchors([document]);
+    startObserving();
+  }
 }
 })();

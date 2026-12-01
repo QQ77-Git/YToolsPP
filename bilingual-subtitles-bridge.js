@@ -464,27 +464,44 @@ function updateOverlay() {
   }
   const time = video.currentTime;
     const sourceCue = groupAt(cues.source, time);
-    sourceLine.textContent = sourceCue?.text || '';
+    setTextIfChanged(sourceLine, sourceCue?.text || '');
     if (sourceStatus) {
-      sourceStatus.textContent = sourceSelectionInferred
+      setTextIfChanged(sourceStatus, sourceSelectionInferred
         ? settings.progressLabels?.sourceInferred || 'Source language inferred from video text'
-        : '';
+        : '');
       sourceStatus.hidden = !sourceSelectionInferred;
     }
   // Keep translated cues at their original timing granularity. Grouping this
   // track independently can concatenate several lyric lines into one long cue.
     if (translatedCaption) {
       const text = groupAt(cues.translated, time)?.text || '';
-      translatedCaption.textContent = text;
+      setTextIfChanged(translatedCaption, text);
       updateFlowingGlow(text);
     }
-    fitLine(sourceLine);
-    fitLine(translatedLine);
+    // fitLine forces layout; this runs on every timeupdate, so only refit when the
+    // text or the available width actually changed.
+    const widthKey = `${player?.clientWidth || 0}x${window.innerWidth}`;
+    fitLineIfChanged(sourceLine, widthKey);
+    fitLineIfChanged(translatedLine, widthKey);
     translatedLine.hidden = !translatedCaption?.textContent;
     overlay.hidden = !sourceLine.textContent && !translatedCaption?.textContent && !progressState;
-    overlay.setAttribute('aria-label', [translatedCaption?.textContent, sourceLine.textContent].filter(Boolean).join('. '));
+    const ariaLabel = [translatedCaption?.textContent, sourceLine.textContent].filter(Boolean).join('. ');
+    if (overlay.getAttribute('aria-label') !== ariaLabel) overlay.setAttribute('aria-label', ariaLabel);
     player?.classList.toggle('yt-toolkit-bilingual-active', !overlay.hidden);
   }
+
+function setTextIfChanged(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+const lineFitKeys = new WeakMap();
+function fitLineIfChanged(line, widthKey) {
+  if (!line) return;
+  const key = `${line.textContent}|${widthKey}`;
+  if (lineFitKeys.get(line) === key) return;
+  lineFitKeys.set(line, key);
+  fitLine(line);
+}
 
 function updateFlowingGlow(text) {
   if (!translatedGlow || !translatedLine) return;
@@ -757,6 +774,7 @@ function applyTranslatedSubtitleMode(mode) {
     if (!translatedLine) return;
     translatedLine.classList.remove('rgb-rainbow', 'rgb-gradient', 'rgb-wave', 'rgb-wave-right', 'rgb-pulse', 'rgb-wave-glow', 'rgb-wave-right-glow');
 if (RGB_MODES.has(mode) && mode !== 'off') translatedLine.classList.add(`rgb-${mode}`);
+lineFitKeys.delete(translatedLine);
 updateFlowingGlow(renderedGlowText);
 }
 
@@ -1851,7 +1869,15 @@ function resetTranslationAttemptsForCaptionReenable() {
   return true;
 }
 
+  let lastDisabledTrackCheckAt = 0;
   function checkActiveAudioTrack() {
+    // With dual subtitles off there is no overlay to update; only keep caption
+    // track bookkeeping alive at a low rate instead of on every timeupdate.
+    if (!settings.enabled) {
+      const now = performance.now();
+      if (now - lastDisabledTrackCheckAt < 1000) return;
+      lastDisabledTrackCheckAt = now;
+    }
     const audioTrackId = getActiveAudioTrackId();
     if (audioTrackId && audioTrackId !== currentAudioTrackId) {
       sync();

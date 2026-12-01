@@ -84,6 +84,7 @@ let updateTimer = 0;
       return;
     }
 
+    if (document.hidden) return;
     const widget = mount();
     if (!widget) return;
     const kbps = readKbps(document.getElementById('movie_player'));
@@ -93,8 +94,8 @@ let updateTimer = 0;
     } else if (Date.now() - lastGoodAt > 10000) {
       lastValue = 'N/A';
     }
-    widget.textContent = lastValue;
-    widget.title = 'Connection speed reported by YouTube Stats for Nerds';
+    if (widget.textContent !== lastValue) widget.textContent = lastValue;
+    if (!widget.title) widget.title = 'Connection speed reported by YouTube Stats for Nerds';
   }
 
   window.addEventListener('message', event => {
@@ -119,5 +120,6 @@ function syncSchedule() {
 
 document.addEventListener('yt-navigate-finish', syncSchedule);
 window.addEventListener('popstate', syncSchedule);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && updateTimer) update(); });
 syncSchedule();
 })();

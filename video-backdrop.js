@@ -7,6 +7,9 @@
   let canvas = null;
   let context = null;
 let drawTimer = 0;
+const BACKDROP_ANALYSIS_MS = 600;
+let lastDrawnTime = -1;
+let lastBackdropAnalysisAt = 0;
   let cropCandidateKey = '';
   let cropCandidateCount = 0;
   let cropDetectionFinished = false;
@@ -350,9 +353,18 @@ video?.style.removeProperty('--yt-toolkit-crop-inset');
 }
 
   function drawFrame() {
-    if (!canvas?.isConnected || !context || !lastVideo || lastVideo.readyState < 2) return;
+    if (document.hidden || !canvas?.isConnected || !context || !lastVideo || lastVideo.readyState < 2) return;
+    // A paused, unseeked video shows the same frame; skip the redraw and pixel analysis.
+    const frameTime = lastVideo.currentTime;
+    if (lastVideo.paused && frameTime === lastDrawnTime) return;
+    lastDrawnTime = frameTime;
     try {
-      updateBackdropCrop(lastVideo);
+      const now = performance.now();
+      // Analyse every tick until a crop is confirmed, then only periodically.
+      if (backdropCropCandidateCount < 5 || now - lastBackdropAnalysisAt >= BACKDROP_ANALYSIS_MS) {
+        lastBackdropAnalysisAt = now;
+        updateBackdropCrop(lastVideo);
+      }
       const sourceX = lastVideo.videoWidth * backdropCrop.left / analysisCanvas.width;
       const sourceWidth = lastVideo.videoWidth * (backdropCrop.right - backdropCrop.left) / analysisCanvas.width;
       context.drawImage(lastVideo, sourceX, 0, sourceWidth, lastVideo.videoHeight, 0, 0, canvas.width, canvas.height);
@@ -408,6 +420,8 @@ video?.style.removeProperty('--yt-toolkit-crop-inset');
     canvas = null;
     context = null;
     lastVideo = null;
+    lastDrawnTime = -1;
+    lastBackdropAnalysisAt = 0;
     backdropCrop = { left: 0, right: analysisCanvas.width };
     backdropCropCandidateKey = '';
     backdropCropCandidateCount = 0;
