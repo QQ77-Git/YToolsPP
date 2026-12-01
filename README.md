@@ -4,96 +4,136 @@
 
 **Make YouTube fit the way you watch.**
 
-> 瀏覽器擴充功能 · Browser extension · Chrome / Brave
+> Chromium 擴充功能 · Browser Extension · Chrome / Brave / Edge
 
 ---
 
 ## 繁體中文
 
-YTools++ 是一款以 YouTube 觀看體驗為核心的 Chromium 擴充功能。從 Shorts、播放器版面到雙語字幕，常用控制都集中在工具列彈出視窗，設定會自動儲存並即時套用。
+YTools++ 是一款以 YouTube 觀看體驗為核心的 Chromium 擴充功能（Manifest V3）。從 Shorts 導向、播放器版面、雙語字幕到廣告略過，常用控制都集中在工具列彈出視窗，設定自動儲存並即時套用。
 
-### 功能介紹
+### 功能總覽
 
-| 功能 | 說明 |
-| --- | --- |
-| 🎬 **觀看體驗** | Shorts 連結可改開一般影片；設定偏好畫質、處理繼續觀看提示，並替頻道連結顯示頻道名稱。 |
-| 🖥️ **播放器版面** | 劇院／滿版模式；只在影片前 10 秒偵測黑邊並保留裁切結果，並可選擇黑色或模糊背景。 |
-| 💬 **雙語字幕** | 同步顯示原文與翻譯字幕，可選目標語言及字幕外觀；翻譯引擎支援 Google 翻譯與 Gemini。 |
-| 🚀 **廣告與片段略過** | 嘗試略過 YouTube 可略過廣告，並自動查詢及略過 SponsorBlock 標記的片段。 |
-| 📶 **連線速度** | 在播放器中顯示 YouTube Stats for Nerds 的連線速度。 |
-| 🎨 **介面偏好** | 支援淺色、深色或跟隨系統主題，以及繁體中文、簡體中文與英文介面。 |
+#### 🎬 觀看體驗
+- **Shorts 連結改開一般影片** — 點擊 Shorts 連結時導向標準播放器。
+- **偏好畫質** — 設定 720p / 1080p / 1440p / 2160p 或自動，影片載入時自動套用可用的最佳匹配畫質。
+- **略過「繼續觀看」提示** — 自動關閉 YouTube 閒置暫停的確認提示。
+- **頻道名稱替換** — 在留言與推薦列表中，以頻道名稱取代 `@handle` 連結文字。
 
-### 字幕與資料
+#### 🖥️ 播放器版面
+- **自動劇院／滿版模式** — 切換劇院模式，並僅在影片前 10 秒偵測黑邊進行裁切，之後固定裁切結果。
+- **背景選擇** — 裁切區域可選黑色或模糊背景（模糊使用 Canvas 即時繪製）。
+- **直播聊天室配置** — 滿版模式下將直播聊天室提升至視窗頂部並延伸至全高。
 
-- 可選 Google 翻譯（預設）或 Gemini 作為字幕翻譯引擎。
-- YTools++ 啟用時若選到 YouTube 原生自動翻譯字幕，會自動切回原文字幕軌。
-- 字幕效果另提供 RGB 呼吸光暈，以及向左／向右流動光暈；流動光暈保留自訂字色，只讓光暈移動。
-- Gemini API 金鑰與翻譯快取儲存在本機，不會同步。
-- 翻譯時，字幕內容會送至所選的翻譯服務；SponsorBlock 會使用影片識別碼查詢片段資料。
-- 可記住每支影片選用的字幕軌，並於之後播放時還原。
+#### 💬 雙語字幕
+- **同步雙語顯示** — 在播放器上同時呈現原文字幕與翻譯字幕。
+- **翻譯引擎** — 支援 Google 翻譯（預設）與 Gemini API。
+- **字幕外觀** — 可自訂翻譯字幕顏色，另有 RGB 呼吸光暈、流動漸層、流動光暈等動畫模式；流動光暈保留自訂字色，只讓光暈移動。
+- **自動切回原文字幕軌** — 啟用時若選到 YouTube 原生自動翻譯字幕，會自動切回原文軌。
+- **記住字幕軌** — 可記住每支影片選用的字幕軌，之後播放時自動還原。
+- **Gemini 快取** — Gemini 翻譯結果以批次快取在本機，供稍後重用。
+
+#### 🚀 廣告與片段略過
+- **自動略過 YouTube 廣告** — 偵測廣告狀態，靜音、加速並點擊可略過按鈕，結束後還原播放設定。
+- **SponsorBlock** — 自動查詢並略過社群標記的贊助、開場、自我推薦等片段。
+
+#### 📶 連線速度
+- **播放器速度顯示** — 在播放器中顯示 YouTube Stats for Nerds 回報的連線速度（MB/s）。
+
+#### 🎨 介面偏好
+- **主題** — 淺色、深色或跟隨系統。
+- **介面語言** — 繁體中文、簡體中文、英文，或跟隨系統。
+
+### 隱私與資料
+
+- 設定使用 `chrome.storage.sync` 同步，Gemini API 金鑰與翻譯快取僅存在本機（`chrome.storage.local`）。
+- 翻譯時字幕內容會送至所選的翻譯服務；SponsorBlock 僅傳送影片 ID 查詢片段資料。
+- 擴充功能不收集、傳送或儲存任何其他使用者資料。
 
 ### 安裝方式
 
-1. 開啟 `chrome://extensions` 或 `brave://extensions`。
+1. 開啟 `chrome://extensions`（或對應瀏覽器的擴充功能頁面）。
 2. 開啟「開發人員模式」，選擇「載入未封裝項目」。
 3. 選取 YTools++ 專案資料夾。
 4. 點選工具列上的擴充功能圖示，調整功能與外觀設定。
 
-設定會自動儲存並即時套用，不需要重新載入 YouTube 分頁。安裝或更新擴充功能後，請重新載入擴充功能，並重新整理已開啟的 YouTube 分頁一次。
-
-字幕翻譯引擎的變更會套用至下一次翻譯請求，不會中斷進行中的翻譯。Shorts 設定只影響之後點擊的 Shorts 連結，不會強制離開目前頁面。
+設定會自動儲存並即時套用。安裝或更新後，請重新載入擴充功能並重新整理已開啟的 YouTube 分頁一次。
 
 ### 瀏覽器支援
 
-- **已測試：** Brave（Chromium／Manifest V3）。
-- **目標平台：** Google Chrome 與 Brave；最低 Chrome 版本為 111。
-- **預期相容、尚未逐一測試：** Microsoft Edge、Opera 等 Chromium 瀏覽器。
-- **不支援：** Firefox 與 Safari。
+| 狀態 | 瀏覽器 |
+|---|---|
+| ✅ 已測試 | Brave、Microsoft Edge（Chromium / Manifest V3） |
+| 🎯 目標平台 | Google Chrome、Brave；最低版本 Chrome 111 |
+| 🔄 預期相容 | Opera 等 Chromium 瀏覽器 |
+| ❌ 不支援 | Firefox、Safari |
 
-速度顯示使用 YouTube 內部播放器介面；若 YouTube 更新其播放器，該功能可能需要調整。
+連線速度顯示使用 YouTube 內部播放器介面；若 YouTube 更新其播放器，該功能可能需要調整。
 
 ---
 
 ## English
 
-YTools++ is a Chromium extension focused on making YouTube more comfortable to use. From Shorts and player layout to bilingual captions, its everyday controls live in the toolbar popup, with settings saved automatically and applied live.
+YTools++ is a Chromium extension (Manifest V3) built around making YouTube more comfortable to use. From Shorts redirection and player layout to bilingual captions and ad skipping, its everyday controls live in the toolbar popup, with settings saved automatically and applied live.
 
 ### Features
 
-| Feature | Description |
-| --- | --- |
-| 🎬 **Viewing experience** | Open Shorts links in the regular player, choose preferred playback quality, handle continue-watching prompts, and show channel names in channel links. |
-| 🖥️ **Player layout** | Theater and immersive modes; detect black bars only during the first 10 seconds and keep the resulting crop, with optional black or blurred backgrounds. |
-| 💬 **Bilingual captions** | Show original and translated captions together, choose a target language and caption style, and translate with Google Translate or Gemini. |
-| 🚀 **Ad and segment skipping** | Attempt to skip YouTube ads when controls are available, and automatically look up and skip SponsorBlock segments. |
-| 📶 **Connection speed** | Display the connection speed reported by YouTube Stats for Nerds in the player. |
-| 🎨 **Appearance** | Choose a light, dark, or system theme, with Traditional Chinese, Simplified Chinese, and English interface options. |
+#### 🎬 Viewing Experience
+- **Open Shorts in the regular player** — Redirect Shorts links to the standard video player.
+- **Preferred quality** — Set 720p / 1080p / 1440p / 2160p or auto; the best matching available quality is applied when a video loads.
+- **Dismiss "Continue watching" prompts** — Automatically close YouTube's idle-pause prompt.
+- **Channel name replacement** — Replace `@handle` link text with actual channel names in comments and recommendations.
 
-### Captions and data
+#### 🖥️ Player Layout
+- **Automatic theater / immersive mode** — Enter theater mode with black-bar detection and cropping during the first 10 seconds, then lock the crop in place.
+- **Background choice** — Choose black or blurred background for cropped areas (blur is rendered in real time on a canvas).
+- **Live chat layout** — In immersive mode, the live-chat sidebar is raised to the top of the viewport and extended to full height.
 
-- Choose Google Translate (default) or Gemini as the caption translation service.
-- When YTools++ is enabled, selecting YouTube's native auto-translated captions switches back to the original track.
-- Caption effects also include RGB breathing glow and left-/right-flowing glow; flowing glow preserves the custom text color and animates only the halo.
-- The Gemini API key and translation cache are stored locally and are not synced.
-- Caption text is sent to the selected translation service when you request a translation. SponsorBlock uses the video ID to look up segment data.
-- The selected caption track can be remembered per video and restored on a later visit.
+#### 💬 Bilingual Captions
+- **Synchronized dual-language display** — Show both original and translated captions on the player simultaneously.
+- **Translation engines** — Google Translate (default) and Gemini API.
+- **Caption styling** — Custom translated-caption color, plus RGB breathing glow, moving gradient, and flowing glow animations; flowing glow preserves the custom text color and animates only the halo.
+- **Auto-switch to original track** — When enabled, selecting YouTube's native auto-translated captions switches back to the original track.
+- **Remember caption track** — Optionally remember the selected caption track per video and restore it on the next visit.
+- **Gemini cache** — Gemini translation results are cached locally in batches for later reuse.
+
+#### 🚀 Ad & Segment Skipping
+- **Auto-skip YouTube ads** — Detect ad state, mute, accelerate, and click the skip button when available; playback settings are restored afterward.
+- **SponsorBlock** — Automatically look up and skip community-marked sponsor, intro, self-promotion, and other segments.
+
+#### 📶 Connection Speed
+- **Player speed display** — Show the connection speed reported by YouTube Stats for Nerds (MB/s) in the player.
+
+#### 🎨 Appearance
+- **Theme** — Light, dark, or follow system.
+- **UI language** — Traditional Chinese, Simplified Chinese, English, or follow system.
+
+### Privacy & Data
+
+- Settings sync via `chrome.storage.sync`; the Gemini API key and translation cache are stored locally only (`chrome.storage.local`).
+- Caption text is sent to the selected translation service when you request a translation. SponsorBlock sends only the video ID to look up segment data.
+- The extension does not collect, transmit, or store any other user data.
 
 ### Installation
 
-1. Open `chrome://extensions` or `brave://extensions`.
+1. Open `chrome://extensions` (or your browser's extension page).
 2. Enable **Developer mode**, then select **Load unpacked**.
 3. Select the YTools++ project folder.
 4. Open the extension from the toolbar to adjust features and appearance.
 
-Settings are saved automatically and applied live; YouTube tabs do not need to be reloaded. After installing or updating the extension, reload the extension and refresh any already-open YouTube tabs once.
+Settings are saved automatically and applied live. After installing or updating, reload the extension and refresh any open YouTube tabs once.
 
-Changing the translation service takes effect on the next translation request and does not interrupt a translation already in progress. The Shorts setting affects links clicked afterward and does not navigate away from the current page.
+### Browser Support
 
-### Browser support
-
-- **Tested:** Brave (Chromium / Manifest V3).
-- **Targets:** Google Chrome and Brave; Chrome 111 or later is required.
-- **Expected to work but not individually tested:** Microsoft Edge, Opera, and other Chromium browsers.
-- **Not supported:** Firefox and Safari.
+| Status | Browser |
+|---|---|
+| ✅ Tested | Brave, Microsoft Edge (Chromium / Manifest V3) |
+| 🎯 Target | Google Chrome, Brave; Chrome 111 or later required |
+| 🔄 Expected | Opera and other Chromium browsers |
+| ❌ Not supported | Firefox, Safari |
 
 The connection-speed feature relies on YouTube's internal player interface and may need updates if YouTube changes its player.
+
+---
+
+*Created by QQ7 ❤️*
