@@ -29,6 +29,7 @@ YTools++ 是一款以 YouTube 觀看體驗為核心的 Chromium 擴充功能（M
 - **同步雙語顯示** — 在播放器上同時呈現原文字幕與翻譯字幕。
 - **翻譯引擎** — 支援 Google 翻譯（預設）與 Gemini API。
 - **字幕外觀** — 可自訂翻譯字幕顏色，另有 RGB 呼吸光暈、流動漸層、流動光暈等動畫模式；流動光暈保留自訂字色，只讓光暈移動。
+- **原生字幕軌優先** — 若 YouTube 已有與翻譯目標語言相同的原生字幕軌，直接選用該字幕，不觸發翻譯服務。
 - **自動切回原文字幕軌** — 啟用時若選到 YouTube 原生自動翻譯字幕，會自動切回原文軌。
 - **記住字幕軌** — 可記住每支影片選用的字幕軌，之後播放時自動還原。
 - **Gemini 快取** — Gemini 翻譯結果以批次快取在本機，供稍後重用。
@@ -93,6 +94,7 @@ YTools++ is a Chromium extension (Manifest V3) built around making YouTube more 
 - **Synchronized dual-language display** — Show both original and translated captions on the player simultaneously.
 - **Translation engines** — Google Translate (default) and Gemini API.
 - **Caption styling** — Custom translated-caption color, plus RGB breathing glow, moving gradient, and flowing glow animations; flowing glow preserves the custom text color and animates only the halo.
+- **Native track priority** — If YouTube already has a native caption track in the target translation language, it is used directly without calling any translation service.
 - **Auto-switch to original track** — When enabled, selecting YouTube's native auto-translated captions switches back to the original track.
 - **Remember caption track** — Optionally remember the selected caption track per video and restore it on the next visit.
 - **Gemini cache** — Gemini translation results are cached locally in batches for later reuse.

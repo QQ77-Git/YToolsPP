@@ -1191,6 +1191,54 @@ updateFlowingGlow(renderedGlowText);
     updateOverlay();
     return;
   }
+      // If a native caption track in the target language exists, use its cues
+      // directly without calling any translation service.
+      const nativeTargetTrack = getDirectTargetTrack(sourceTrack);
+      if (nativeTargetTrack) {
+        const nativeTrackId = getSourceTrackId(nativeTargetTrack);
+        const directKey = `${videoId}|${targetLanguage}|${nativeTrackId}`;
+        if (!directTrackAttempts.has(directKey)) {
+          directTrackAttempts.add(directKey);
+          logCaptionDebug('native-target-track-found', { targetLanguage, trackLanguage: nativeTargetTrack.languageCode });
+          let targetUrl;
+          try {
+            targetUrl = new URL(nativeTargetTrack.baseUrl, location.href);
+            if (targetUrl.origin !== location.origin || !targetUrl.pathname.includes('/api/timedtext')) targetUrl = null;
+            else targetUrl.searchParams.set('fmt', 'json3');
+          } catch { targetUrl = null; }
+          if (targetUrl) {
+            fullTranscriptAttempts.add(key);
+            const controller = new AbortController();
+            const fetchTimeout = window.setTimeout(() => controller.abort(), 8000);
+            pageFetch(targetUrl.href, { credentials: 'include', signal: controller.signal })
+              .then(response => response.ok ? response.text() : '')
+              .then(payload => {
+                if (requestGeneration !== translationGeneration || currentVideoId !== videoId || settings.language !== targetLanguage) return;
+                const targetCues = parseCaptionPayload(payload);
+                if (!targetCues.length) {
+                  fullTranscriptAttempts.delete(key);
+                  requestGoogleTranslation();
+                  return;
+                }
+                rawTranslatedCues = targetCues;
+                cues.translated = targetCues;
+                translationCache.set(key, targetCues);
+                translationRetryCounts.delete(key);
+                translationSnapshots.delete(key);
+                createOverlay();
+                updateOverlay();
+                rememberCues();
+                logCaptionDebug('native-target-track-used', { targetLanguage, cueCount: targetCues.length });
+              })
+              .catch(() => {
+                fullTranscriptAttempts.delete(key);
+                requestGoogleTranslation();
+              })
+              .finally(() => window.clearTimeout(fetchTimeout));
+            return;
+          }
+        }
+      }
       const cachedTranslation = translationCache.get(key);
       if (Array.isArray(cachedTranslation) && cachedTranslation.length) {
         rawTranslatedCues = cachedTranslation;
