@@ -314,6 +314,7 @@ function guessSourceLanguageFromText(text) {
     if (a.startsWith('zh-') || b.startsWith('zh-')) {
       const traditional = /^(?:zh-hant|zh-(?:tw|hk|mo))(?:-|$)/;
       const simplified = /^(?:zh-hans|zh-(?:cn|sg))(?:-|$)/;
+      if (a === 'zh' || b === 'zh') return true;
       if (traditional.test(a) || traditional.test(b)) return traditional.test(a) && traditional.test(b);
       if (simplified.test(a) || simplified.test(b)) return simplified.test(a) && simplified.test(b);
     }
