@@ -7,9 +7,7 @@
   let canvas = null;
   let context = null;
 let drawTimer = 0;
-const BACKDROP_ANALYSIS_MS = 600;
 let lastDrawnTime = -1;
-let lastBackdropAnalysisAt = 0;
   let cropCandidateKey = '';
   let cropCandidateCount = 0;
   let cropDetectionFinished = false;
@@ -21,8 +19,6 @@ analysisCanvas.width = 160;
 analysisCanvas.height = 90;
 const analysisContext = analysisCanvas.getContext('2d', { willReadFrequently: true });
 let backdropCrop = { left: 0, right: analysisCanvas.width };
-let backdropCropCandidateKey = '';
-let backdropCropCandidateCount = 0;
 let stateSyncTimer = 0;
 let syncFallbackTimer = 0;
 let observedFlexy = null;
@@ -72,6 +68,7 @@ function observePlayerState(flexy, player, miniPlayer) {
 
 function scheduleSyncFallback() {
 window.clearTimeout(syncFallbackTimer);
+if (cropDetectionFinished) return;
 const isPlayingCropDetection = cropVideo && cropVideo.readyState >= 2 && !cropVideo.paused;
 const isEarlyCropDetection = isPlayingCropDetection && cropVideo.currentTime < 10;
 const delay = isEarlyCropDetection ? 250 : isPlayingCropDetection ? 1000 : 3000;
@@ -190,6 +187,8 @@ if (video.currentTime >= 10) {
   cropDetectionFinished = true;
   cropCandidateKey = '';
   cropCandidateCount = 0;
+  window.clearTimeout(syncFallbackTimer);
+  syncFallbackTimer = 0;
   return;
 }
 if (cropVideo !== video) {
@@ -259,27 +258,14 @@ try {
     return;
       }
 
-      const topRatio = top / analysisCanvas.height;
-      const bottomRatio = bottom / analysisCanvas.height;
-      const leftRatio = left / analysisCanvas.width;
-      const rightRatio = right / analysisCanvas.width;
-const fitScale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
-const imageWidth = video.videoWidth * fitScale;
-const imageHeight = video.videoHeight * fitScale;
-const visibleWidth = imageWidth * (1 - leftRatio - rightRatio);
-const visibleHeight = imageHeight * (1 - topRatio - bottomRatio);
-const scale = Math.max(1, Math.min(player.clientWidth / visibleWidth, player.clientHeight / visibleHeight));
-if (!Number.isFinite(scale)) {
- considerCrop(video, null);
- return;
-}
-const insetLeft = ((video.clientWidth - imageWidth) / 2 + leftRatio * imageWidth) / video.clientWidth * 100;
-const insetRight = ((video.clientWidth - imageWidth) / 2 + rightRatio * imageWidth) / video.clientWidth * 100;
-const insetTop = ((video.clientHeight - imageHeight) / 2 + topRatio * imageHeight) / video.clientHeight * 100;
-const insetBottom = ((video.clientHeight - imageHeight) / 2 + bottomRatio * imageHeight) / video.clientHeight * 100;
-const originX = insetLeft + (100 - insetLeft - insetRight) / 2;
-const originY = insetTop + (100 - insetTop - insetBottom) / 2;
-considerCrop(video, { scale, originX, originY, insetTop, insetRight, insetBottom, insetLeft });
+considerCrop(video, {
+  top: top / analysisCanvas.height * 100,
+  right: right / analysisCanvas.width * 100,
+  bottom: bottom / analysisCanvas.height * 100,
+  left: left / analysisCanvas.width * 100,
+  backdropLeft: left,
+  backdropRight: analysisCanvas.width - right,
+});
   } catch {
     // A transient frame read should not undo a stable crop.
   }
@@ -306,7 +292,7 @@ function isMiniPlayerActive(player) {
 
 function considerCrop(video, crop) {
   const key = crop
-    ? [crop.scale, crop.originX, crop.originY, crop.insetTop, crop.insetRight, crop.insetBottom, crop.insetLeft].map(value => Math.round(value * 10) / 10).join('|')
+    ? `${Math.round(crop.top * 10)}|${Math.round(crop.right * 10)}|${Math.round(crop.bottom * 10)}|${Math.round(crop.left * 10)}`
     : 'none';
   if (key === appliedCropKey) {
     cropCandidateKey = '';
@@ -327,25 +313,17 @@ function considerCrop(video, crop) {
     clearCrop(video);
     return;
   }
+  backdropCrop = { left: crop.backdropLeft, right: crop.backdropRight };
   applyCrop(video, crop);
 }
 
 function applyCrop(video, crop) {
-  video.style.setProperty('--yt-toolkit-crop-scale', String(crop.scale));
-  video.style.setProperty('--yt-toolkit-crop-origin-x', `${crop.originX}%`);
-  video.style.setProperty('--yt-toolkit-crop-origin-y', `${crop.originY}%`);
-  video.style.setProperty('--yt-toolkit-crop-inset', `${crop.insetTop}% ${crop.insetRight}% ${crop.insetBottom}% ${crop.insetLeft}%`);
-  appliedCropKey = [crop.scale, crop.originX, crop.originY, crop.insetTop, crop.insetRight, crop.insetBottom, crop.insetLeft]
-    .map(value => Math.round(value * 10) / 10).join('|');
+  video.style.setProperty('--yt-toolkit-crop-viewbox', `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}%)`);
   document.documentElement.classList.add('yt-toolkit-auto-crop');
 }
 
 function clearCrop(video) {
-    video?.style.removeProperty('--yt-toolkit-crop-scale');
-    video?.style.removeProperty('--yt-toolkit-crop-origin');
-    video?.style.removeProperty('--yt-toolkit-crop-origin-x');
-    video?.style.removeProperty('--yt-toolkit-crop-origin-y');
-video?.style.removeProperty('--yt-toolkit-crop-inset');
+  video?.style.removeProperty('--yt-toolkit-crop-viewbox');
   document.documentElement.classList.remove('yt-toolkit-auto-crop');
   appliedCropKey = 'none';
   cropCandidateKey = '';
@@ -354,62 +332,15 @@ video?.style.removeProperty('--yt-toolkit-crop-inset');
 
   function drawFrame() {
     if (document.hidden || !canvas?.isConnected || !context || !lastVideo || lastVideo.readyState < 2) return;
-    // A paused, unseeked video shows the same frame; skip the redraw and pixel analysis.
     const frameTime = lastVideo.currentTime;
     if (lastVideo.paused && frameTime === lastDrawnTime) return;
     lastDrawnTime = frameTime;
     try {
-      const now = performance.now();
-      // Analyse every tick until a crop is confirmed, then only periodically.
-      if (backdropCropCandidateCount < 5 || now - lastBackdropAnalysisAt >= BACKDROP_ANALYSIS_MS) {
-        lastBackdropAnalysisAt = now;
-        updateBackdropCrop(lastVideo);
-      }
       const sourceX = lastVideo.videoWidth * backdropCrop.left / analysisCanvas.width;
       const sourceWidth = lastVideo.videoWidth * (backdropCrop.right - backdropCrop.left) / analysisCanvas.width;
       context.drawImage(lastVideo, sourceX, 0, sourceWidth, lastVideo.videoHeight, 0, 0, canvas.width, canvas.height);
     } catch {
       // A transient video/frame state should not interrupt playback.
-    }
-  }
-
-  function updateBackdropCrop(video) {
-    if (!analysisContext) return;
-    try {
-      analysisContext.drawImage(video, 0, 0, analysisCanvas.width, analysisCanvas.height);
-      const pixels = analysisContext.getImageData(0, 0, analysisCanvas.width, analysisCanvas.height).data;
-      const columnIsBlack = x => {
-        let darkPixels = 0;
-        for (let y = 0; y < analysisCanvas.height; y++) {
-          const offset = (y * analysisCanvas.width + x) * 4;
-          const luminance = pixels[offset] * 0.2126 + pixels[offset + 1] * 0.7152 + pixels[offset + 2] * 0.0722;
-          if (luminance <= 23) darkPixels++;
-        }
-        return darkPixels / analysisCanvas.height >= 0.96;
-      };
-
-      let left = 0;
-      let right = 0;
-      while (left < analysisCanvas.width * 0.3 && columnIsBlack(left)) left++;
-      while (right < analysisCanvas.width * 0.3 && columnIsBlack(analysisCanvas.width - 1 - right)) right++;
-
-      const hasPillarbox = left >= 6 && right >= 6 && Math.abs(left - right) <= 4;
-      const cropLeft = hasPillarbox ? Math.round(left / 4) * 4 : 0;
-      const cropRight = hasPillarbox ? analysisCanvas.width - Math.round(right / 4) * 4 : analysisCanvas.width;
-      const candidateKey = `${cropLeft}:${cropRight}`;
-      if (candidateKey === backdropCropCandidateKey) backdropCropCandidateCount++;
-      else {
-        backdropCropCandidateKey = candidateKey;
-        backdropCropCandidateCount = 1;
-      }
-
-      if (backdropCropCandidateCount >= 5) {
-        backdropCrop = { left: cropLeft, right: cropRight };
-      }
-    } catch {
-      backdropCrop = { left: 0, right: analysisCanvas.width };
-      backdropCropCandidateKey = '';
-      backdropCropCandidateCount = 0;
     }
   }
 
@@ -421,9 +352,6 @@ video?.style.removeProperty('--yt-toolkit-crop-inset');
     context = null;
     lastVideo = null;
     lastDrawnTime = -1;
-    lastBackdropAnalysisAt = 0;
     backdropCrop = { left: 0, right: analysisCanvas.width };
-    backdropCropCandidateKey = '';
-    backdropCropCandidateCount = 0;
   }
 })();
