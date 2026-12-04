@@ -1,17 +1,26 @@
 (() => {
   'use strict';
 
-  const defaults = { playerBackground: 'black' };
+  const defaults = { playerBackground: 'black', theater: true };
   let background = defaults.playerBackground;
+  // Assumed on until storage answers, because autoplay can start first.
+  let theaterEnabled = defaults.theater;
   let lastVideo = null;
   let canvas = null;
   let context = null;
   let drawTimer = 0;
   const BACKDROP_ANALYSIS_MS = 600;
+  const LOAD_TIMEOUT_MS = 5000;
+  // Sampling delays playback, so it gets under a second once data is ready.
+  const SAMPLE_BUDGET_MS = 750;
+  const RESTORE_SEEK_TIMEOUT_MS = 1000;
   let lastDrawnTime = -1;
   let lastBackdropAnalysisAt = 0;
   let cropDetectionFinished = false;
   let cropSampling = false;
+  let cancelSampling = null;
+  let samplingVideo = null;
+  let cropBars = null;
   let appliedCropKey = '';
   let cropVideo = null;
   let cropDetectionVideoKey = '';
@@ -29,13 +38,17 @@
   const playerStateObserver = new MutationObserver(scheduleSync);
 
   chrome.storage.sync.get(defaults, settings => {
-    if (!chrome.runtime.lastError) background = settings.playerBackground || defaults.playerBackground;
+    if (!chrome.runtime.lastError) {
+      background = settings.playerBackground || defaults.playerBackground;
+      setTheaterEnabled(settings.theater !== false);
+    }
     syncBackdrop();
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'sync' || !changes.playerBackground) return;
-    background = changes.playerBackground.newValue || defaults.playerBackground;
+    if (area !== 'sync' || (!changes.playerBackground && !changes.theater)) return;
+    if (changes.playerBackground) background = changes.playerBackground.newValue || defaults.playerBackground;
+    if (changes.theater) setTheaterEnabled(changes.theater.newValue !== false);
     syncBackdrop();
   });
 
@@ -43,6 +56,7 @@
   document.addEventListener('yt-page-data-updated', syncBackdrop);
   document.addEventListener('loadedmetadata', syncBackdrop, true);
   document.addEventListener('loadeddata', syncBackdrop, true);
+  document.addEventListener('play', holdForSampling, true);
   window.addEventListener('resize', scheduleSync, { passive: true });
   document.addEventListener('click', event => {
     if (event.target.closest?.('.ytp-size-button, .ytp-miniplayer-button')) scheduleSync();
@@ -67,7 +81,21 @@
     if (miniPlayer) playerStateObserver.observe(miniPlayer, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
   }
 
+  function setTheaterEnabled(enabled) {
+    theaterEnabled = enabled;
+    if (!enabled) abandonSampling();
+  }
+
+  function abandonSampling() {
+    if (!cancelSampling) return;
+    cropDetectionVideoKey = '';
+    cancelSampling();
+  }
+
   function syncBackdrop() {
+    if (samplingVideo && (location.pathname !== '/watch' || getVideoId(samplingVideo) !== cropDetectionVideoKey)) {
+      abandonSampling();
+    }
     const flexy = document.querySelector('ytd-watch-flexy');
     const miniPlayer = document.querySelector('ytd-miniplayer');
     const immersive = document.documentElement.classList.contains('yt-utility-immersive')
@@ -135,78 +163,205 @@
   }
 
   function detectAndApplyCrop(video, player) {
-    if (!analysisContext || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+    if (!analysisContext) return;
     const videoId = getVideoId(video);
-    if (videoId === cropDetectionVideoKey) return;
+    if (isAdPlaying(player)) {
+      // A new video stays unmarked so it is sampled once the ad is over.
+      if (videoId !== cropDetectionVideoKey) {
+        abandonSampling();
+        cropDetectionVideoKey = '';
+        cropBars = null;
+      }
+      clearCrop(video);
+      return;
+    }
+    if (videoId !== cropDetectionVideoKey) {
+      if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      startSampling(video, player, videoId);
+      return;
+    }
+    applyStoredCrop(video, player);
+  }
+
+  // Holds a new video at its first play event, before any audio is decoded.
+  function holdForSampling(event) {
+    const video = event.target;
+    if (!analysisContext || cropSampling || !theaterEnabled || location.pathname !== '/watch') return;
+    if (video?.tagName !== 'VIDEO' || video.paused) return;
+    const player = video.closest('#movie_player');
+    if (!player || isAdPlaying(player) || isLive(player) || isMiniPlayerActive(player)) return;
+    const videoId = getVideoId(video);
+    if (videoId !== cropDetectionVideoKey) startSampling(video, player, videoId);
+  }
+
+  function startSampling(video, player, videoId) {
+    cancelSampling?.();
     clearCrop(cropVideo || video);
     if (cropVideo !== video) clearCrop(video);
     cropDetectionVideoKey = videoId;
     cropDetectionFinished = false;
     cropVideo = video;
-    appliedCropKey = 'none';
-    if (player.classList.contains('ad-showing')) return;
-    seekSampleCrop(video, player, videoId);
+    cropBars = null;
+    seekSampleCrop(video, player);
   }
 
-  async function seekSampleCrop(video, player, videoId) {
+  function applyStoredCrop(video, player) {
+    if (!cropBars || !video.videoWidth || !video.videoHeight) return;
+    const crop = computeCrop(video, player, cropBars);
+    if (!crop || (video === cropVideo && cropKey(crop) === appliedCropKey)) return;
+    cropVideo = video;
+    applyCrop(video, crop);
+  }
+
+  function isLive(player) {
+    return Boolean(document.querySelector('ytd-watch-flexy[is-live-content]')
+      || player.querySelector('.ytp-time-display.ytp-live'));
+  }
+
+  function isAdPlaying(player) {
+    return player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting');
+  }
+
+  async function seekSampleCrop(video, player) {
     if (cropSampling) return;
-    const duration = video.duration;
-    if (!duration || !Number.isFinite(duration) || duration < 5) return;
     cropSampling = true;
-    const savedTime = video.currentTime;
-    const savedMuted = video.muted;
-    const savedVolume = video.volume;
-    // Freeze the current frame as a canvas overlay so seeks are invisible.
+    samplingVideo = video;
+    let savedTime = null;
+    let savedSource = '';
+    let savedMuted = video.muted;
+    let savedVolume = video.volume;
+    let resumePlayback = !video.paused && !video.ended;
+    let released = false;
+    const session = new AbortController();
+    const { signal } = session;
     const freezeCanvas = document.createElement('canvas');
-    freezeCanvas.width = video.videoWidth;
-    freezeCanvas.height = video.videoHeight;
     freezeCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;object-fit:contain';
-    try { freezeCanvas.getContext('2d').drawImage(video, 0, 0, freezeCanvas.width, freezeCanvas.height); } catch {}
-    const videoContainer = video.parentElement;
-    videoContainer?.append(freezeCanvas);
-    video.muted = true;
-    video.volume = 0;
-    // Inject a style rule to hide all subtitles during seek sampling.
+    // Inject a style rule to hide subtitles and player overlays during seek sampling.
     const hideStyle = document.createElement('style');
-    hideStyle.textContent = '.ytp-caption-window-container, #yt-toolkit-bilingual-subtitles, .ytp-chrome-bottom { display:none !important; }';
-    document.head.append(hideStyle);
+    hideStyle.textContent = '.ytp-caption-window-container, #yt-toolkit-bilingual-subtitles, .ytp-chrome-bottom, .ytp-pause-overlay, .ytp-bezel { display:none !important; }';
+    (document.head || document.documentElement).append(hideStyle);
+
+    const silence = () => {
+      if (!video.muted) video.muted = true;
+      if (video.volume !== 0) video.volume = 0;
+    };
+    // The player may re-apply the user's volume or start playback mid-sample.
+    const keepSilent = () => {
+      // An audible value was set by someone else, so restore that newer one.
+      if (!video.muted) savedMuted = false;
+      if (video.volume !== 0) savedVolume = video.volume;
+      silence();
+    };
+    const keepPaused = () => {
+      if (video.paused) return;
+      resumePlayback = true;
+      silence();
+      video.pause();
+    };
+    // Synchronous so that audio state is back before other scripts read it.
+    const release = ({ mediaReplaced = false } = {}) => {
+      if (released) return;
+      released = true;
+      session.abort();
+      adObserver.disconnect();
+      // Covers sessions cut short while the video sits on a sample point.
+      if (!mediaReplaced && savedTime !== null && video.currentSrc === savedSource && Math.abs(video.currentTime - savedTime) > 0.5) {
+        video.currentTime = savedTime;
+      }
+      video.volume = savedVolume;
+      video.muted = savedMuted;
+      if (resumePlayback) video.play()?.catch(() => {});
+      freezeCanvas.remove();
+      hideStyle.remove();
+      cancelSampling = null;
+      samplingVideo = null;
+      cropSampling = false;
+    };
+    const interrupt = options => {
+      cropDetectionVideoKey = '';
+      release(options);
+      scheduleSync();
+    };
+    const adObserver = new MutationObserver(() => {
+      if (isAdPlaying(player)) interrupt();
+    });
+    adObserver.observe(player, { attributes: true, attributeFilter: ['class'] });
+    video.addEventListener('emptied', () => interrupt({ mediaReplaced: true }), { signal });
+    video.addEventListener('volumechange', keepSilent, { signal });
+    video.addEventListener('play', keepPaused, { signal });
+    cancelSampling = release;
+
+    // Resolves true once an event leaves the video in the wanted state.
+    const waitFor = (types, isDone, limit) => new Promise(resolve => {
+      const finish = done => {
+        window.clearTimeout(timeout);
+        types.forEach(type => video.removeEventListener(type, onEvent));
+        signal.removeEventListener('abort', onAbort);
+        resolve(done);
+      };
+      const onEvent = () => { if (isDone()) finish(true); };
+      const onAbort = () => finish(false);
+      const timeout = window.setTimeout(() => finish(false), limit);
+      types.forEach(type => video.addEventListener(type, onEvent));
+      signal.addEventListener('abort', onAbort);
+    });
+    const isReady = () => video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && !video.seeking;
+    const waitUntilReady = async () => isReady()
+      || waitFor(['loadeddata', 'canplay', 'seeked'], isReady, LOAD_TIMEOUT_MS);
+    const seekTo = (time, limit) => {
+      const seeked = waitFor(['seeked'], () => !video.seeking, limit);
+      video.currentTime = time;
+      return seeked;
+    };
+
+    const results = [];
     try {
+      // Mute before pausing, and stay paused for every seek.
+      silence();
+      video.pause();
+      if (!await waitUntilReady() || released) return;
+      const { duration } = video;
+      if (!Number.isFinite(duration) || duration < 5 || isLive(player)) return;
+      savedTime = video.currentTime;
+      savedSource = video.currentSrc;
+      // Freeze the starting frame as a canvas overlay so seeks are invisible.
+      freezeCanvas.width = video.videoWidth;
+      freezeCanvas.height = video.videoHeight;
+      try { freezeCanvas.getContext('2d').drawImage(video, 0, 0, freezeCanvas.width, freezeCanvas.height); } catch {}
+      video.parentElement?.append(freezeCanvas);
+      const deadline = performance.now() + SAMPLE_BUDGET_MS;
       const sampleTimes = [
         duration * (0.20 + Math.random() * 0.15),
         duration * (0.35 + Math.random() * 0.15),
         duration * (0.50 + Math.random() * 0.10),
       ];
-      const results = [];
       for (const time of sampleTimes) {
-        if (cropDetectionVideoKey !== videoId || !video.isConnected) break;
-        video.currentTime = time;
-        await new Promise(resolve => video.addEventListener('seeked', resolve, { once: true }));
-        if (video.readyState < 2) break;
-        results.push(analyzeFrame(video, player));
+        const remaining = deadline - performance.now();
+        if (released || !video.isConnected || remaining <= 0) break;
+        if (!await seekTo(time, remaining) || video.readyState < 2) break;
+        results.push(analyzeFrame(video));
       }
-      if (video.isConnected) {
-        video.currentTime = savedTime;
-        await new Promise(resolve => video.addEventListener('seeked', resolve, { once: true }));
-      }
-      if (cropDetectionVideoKey !== videoId) return;
-      cropDetectionFinished = true;
-      if (results.length < 2) return;
-      const cropResults = results.filter(Boolean);
-      if (cropResults.length === 0) return;
-      if (cropResults.length !== results.length) return;
-      const key0 = cropKey(cropResults[0]);
-      if (cropResults.every(c => cropKey(c) === key0)) {
-        applyCrop(video, cropResults[0]);
-      }
+      if (!released && video.isConnected) await seekTo(savedTime, RESTORE_SEEK_TIMEOUT_MS);
     } catch {
       // Seek or frame read failed; leave video uncropped.
+      results.length = 0;
+      if (!released && savedTime !== null) video.currentTime = savedTime;
     } finally {
-      freezeCanvas.remove();
-      video.volume = savedVolume;
-      video.muted = savedMuted;
-      hideStyle.remove();
-      cropSampling = false;
+      if (!released) {
+        release();
+        cropDetectionFinished = true;
+        const bars = results.filter(Boolean);
+        if (results.length >= 2 && bars.length === results.length
+          && bars.every(item => barsKey(item) === barsKey(bars[0]))) {
+          cropBars = bars[0];
+          scheduleSync();
+        }
+      }
     }
+  }
+
+  function barsKey(bars) {
+    return [bars.top, bars.bottom, bars.left, bars.right].join('|');
   }
 
   function cropKey(crop) {
@@ -214,7 +369,7 @@
       .map(v => Math.round(v * 10) / 10).join('|');
   }
 
-  function analyzeFrame(video, player) {
+  function analyzeFrame(video) {
     try {
       analysisContext.drawImage(video, 0, 0, analysisCanvas.width, analysisCanvas.height);
     } catch { return null; }
@@ -259,7 +414,11 @@
       brightestRow = Math.max(brightestRow, lum / contentWidth);
     }
     if (brightestRow < 28) return null;
+    return { top, bottom, left, right };
+  }
 
+  // Layout dependent, so it runs when the theater player is on screen.
+  function computeCrop(video, player, { top, bottom, left, right }) {
     const topR = top / analysisCanvas.height;
     const bottomR = bottom / analysisCanvas.height;
     const leftR = left / analysisCanvas.width;
