@@ -470,7 +470,7 @@ function updateOverlay() {
       setTextIfChanged(sourceStatus, sourceSelectionInferred
         ? settings.progressLabels?.sourceInferred || 'Source language inferred from video text'
         : '');
-      sourceStatus.hidden = !sourceSelectionInferred;
+      sourceStatus.style.display = sourceSelectionInferred ? '' : 'none';
     }
   // Keep translated cues at their original timing granularity. Grouping this
   // track independently can concatenate several lyric lines into one long cue.
@@ -484,7 +484,8 @@ function updateOverlay() {
     const widthKey = `${player?.clientWidth || 0}x${window.innerWidth}`;
     fitLineIfChanged(sourceLine, widthKey);
     fitLineIfChanged(translatedLine, widthKey);
-    translatedLine.hidden = !translatedCaption?.textContent;
+    const hasTranslation = !!translatedCaption?.textContent?.trim();
+    translatedLine.style.display = hasTranslation ? '' : 'none';
     overlay.hidden = !sourceLine.textContent && !translatedCaption?.textContent && !progressState;
     const ariaLabel = [translatedCaption?.textContent, sourceLine.textContent].filter(Boolean).join('. ');
     if (overlay.getAttribute('aria-label') !== ariaLabel) overlay.setAttribute('aria-label', ariaLabel);
@@ -813,7 +814,7 @@ updateFlowingGlow(renderedGlowText);
   const wrapper = document.createElement('div');
   sourceStatus = document.createElement('div');
   sourceStatus.className = 'source-status';
-  sourceStatus.hidden = true;
+  sourceStatus.style.display = 'none';
     sourceLine = document.createElement('div');
     translatedLine = document.createElement('div');
     translatedText = document.createElement('span');
@@ -821,6 +822,7 @@ updateFlowingGlow(renderedGlowText);
     translatedCaption = document.createElement('span');
     sourceLine.className = 'line';
     translatedLine.className = 'line translated';
+    translatedLine.style.display = 'none';
     translatedText.className = 'translated-text';
     translatedGlow.className = 'translated-glow';
     translatedGlow.setAttribute('aria-hidden', 'true');

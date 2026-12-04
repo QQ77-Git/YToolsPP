@@ -58,7 +58,9 @@ html.yt-utility-immersive.yt-toolkit-blur-background:not(.yt-toolkit-miniplayer)
   z-index: 1 !important;
 }
 html.yt-utility-immersive.yt-toolkit-auto-crop:not(.yt-toolkit-miniplayer) #movie_player video {
-  object-view-box: var(--yt-toolkit-crop-viewbox) !important;
+  clip-path: inset(var(--yt-toolkit-crop-inset, 0));
+  scale: var(--yt-toolkit-crop-scale, 1) !important;
+  transform-origin: var(--yt-toolkit-crop-origin-x, 50%) var(--yt-toolkit-crop-origin-y, 50%) !important;
   transition: none !important;
 }
 
