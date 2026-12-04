@@ -21,7 +21,7 @@ YTools++ 是一款以 YouTube 觀看體驗為核心的 Chromium 擴充功能（M
 - **頻道名稱替換** — 在留言與推薦列表中，以頻道名稱取代 `@handle` 連結文字。
 
 #### 🖥️ 播放器版面
-- **自動劇院／滿版模式** — 切換劇院模式，並僅在影片前 10 秒偵測黑邊進行裁切，之後固定裁切結果。
+- **自動劇院／滿版模式** — 切換劇院模式，自動跳至影片多個隨機時間點取樣偵測黑邊並裁切，取樣過程完全無感。
 - **背景選擇** — 裁切區域可選黑色或模糊背景（模糊使用 Canvas 即時繪製）。
 - **直播聊天室配置** — 滿版模式下將直播聊天室提升至視窗頂部並延伸至全高。
 
@@ -86,7 +86,7 @@ YTools++ is a Chromium extension (Manifest V3) built around making YouTube more 
 - **Channel name replacement** — Replace `@handle` link text with actual channel names in comments and recommendations.
 
 #### 🖥️ Player Layout
-- **Automatic theater / immersive mode** — Enter theater mode with black-bar detection and cropping during the first 10 seconds, then lock the crop in place.
+- **Automatic theater / immersive mode** — Enter theater mode with black-bar detection that samples multiple random time points invisibly, then locks the crop in place.
 - **Background choice** — Choose black or blurred background for cropped areas (blur is rendered in real time on a canvas).
 - **Live chat layout** — In immersive mode, the live-chat sidebar is raised to the top of the viewport and extended to full height.
 
