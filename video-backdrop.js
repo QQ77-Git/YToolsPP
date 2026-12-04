@@ -155,6 +155,7 @@
     cropSampling = true;
     const savedTime = video.currentTime;
     const savedMuted = video.muted;
+    const savedVolume = video.volume;
     // Freeze the current frame as a canvas overlay so seeks are invisible.
     const freezeCanvas = document.createElement('canvas');
     freezeCanvas.width = video.videoWidth;
@@ -164,6 +165,7 @@
     const videoContainer = video.parentElement;
     videoContainer?.append(freezeCanvas);
     video.muted = true;
+    video.volume = 0;
     // Inject a style rule to hide all subtitles during seek sampling.
     const hideStyle = document.createElement('style');
     hideStyle.textContent = '.ytp-caption-window-container, #yt-toolkit-bilingual-subtitles, .ytp-chrome-bottom { display:none !important; }';
@@ -200,6 +202,7 @@
       // Seek or frame read failed; leave video uncropped.
     } finally {
       freezeCanvas.remove();
+      video.volume = savedVolume;
       video.muted = savedMuted;
       hideStyle.remove();
       cropSampling = false;
